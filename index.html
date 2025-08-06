@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <!-- 关键：确保移动设备以正确尺寸渲染页面 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全球拿铁价格互动地图</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            background-color: #f0f2f5;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px 0; /* 为桌面端保留一些边距 */
+        }
+        h1 {
+            color: #1f2937;
+            margin-bottom: 20px;
+            text-align: center;
+            font-size: 2em; /* 桌面端标题大小 */
+        }
+        #map-container {
+            width: 90%;
+            max-width: 1200px;
+            background-color: #fff;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            padding: 20px;
+        }
+        /* --- 响应式地图容器 --- */
+        #map {
+            position: relative;
+            width: 100%;
+            height: 0;
+            /* 桌面端宽高比 (例如 16:9 -> 9/16 = 56.25%) */
+            padding-bottom: 55%; 
+        }
+        #map svg { /* 让SVG填充容器 */
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .datamaps-bubble {
+            stroke-width: 1px;
+            stroke: #FFFFFF;
+            cursor: pointer;
+        }
+        .datamaps-bubble:hover {
+            stroke-width: 2px;
+            stroke: #000000;
+        }
+        #legend {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 5px 15px;
+        }
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            margin-right: 8px;
+            border: 1px solid #ccc;
+        }
+        .datamaps-hover-label {
+            background: rgba(0, 0, 0, 0.75);
+            border-radius: 5px;
+            color: white;
+            font-family: sans-serif;
+            padding: 8px 12px;
+            font-size: 14px;
+            pointer-events: none;
+        }
+
+        /* --- 移动端竖屏优化 (关键部分) --- */
+        @media (max-width: 768px) {
+            body {
+                padding: 10px 0; /* 减小页面边距 */
+            }
+            h1 {
+                font-size: 1.5em; /* 减小标题字号 */
+            }
+            #map-container {
+                width: 95%;
+                padding: 10px; /* 减小容器内边距 */
+            }
+            /* 手机竖屏宽高比 (例如 2:3 -> 3/2 = 150%) */
+            #map {
+                padding-bottom: 150%; 
+            }
+            #legend {
+                flex-direction: column; /* 图例垂直排列 */
+                align-items: flex-start; /* 左对齐 */
+                margin-top: 15px;
+            }
+            .legend-item {
+                margin: 4px 0; /* 调整垂直间距 */
+            }
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/3.5.3/d3.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/1.6.9/topojson.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/datamaps/0.5.9/datamaps.world.min.js"></script>
+</head>
+<body>
+
+    <h1>全球中杯拿铁价格一览</h1>
+    <div id="map-container">
+        <!-- 移除内联 style 高度 -->
+        <div id="map"></div>
+    </div>
+    <div id="legend"></div>
+
+    <script>
+        const countryPrices = {
+            "CHE": { "price": 51.32, "fillKey": "over40" }, "NOR": { "price": 41.50, "fillKey": "over40" },
+            "DNK": { "price": 43.80, "fillKey": "over40" }, "FIN": { "price": 39.90, "fillKey": "35to40" },
+            "ITA": { "price": 39.00, "fillKey": "35to40" }, "SWE": { "price": 38.20, "fillKey": "35to40" },
+            "LUX": { "price": 37.54, "fillKey": "35to40" }, "IRL": { "price": 35.49, "fillKey": "35to40" }, 
+            "NLD": { "price": 35.00, "fillKey": "35to40" }, "FRA": { "price": 34.20, "fillKey": "30to35" }, 
+            "DEU": { "price": 33.50, "fillKey": "30to35" }, "ESP": { "price": 32.76, "fillKey": "30to35" }, 
+            "GRC": { "price": 32.00, "fillKey": "30to35" }, "PRT": { "price": 31.98, "fillKey": "30to35" }, 
+            "GBR": { "price": 31.50, "fillKey": "30to35" }, "BEL": { "price": 31.00, "fillKey": "30to35" }, 
+            "AUT": { "price": 29.00, "fillKey": "25to30" }, "ROU": { "price": 28.00, "fillKey": "25to30" }, 
+            "POL": { "price": 27.00, "fillKey": "25to30" }, "CZE": { "price": 26.90, "fillKey": "25to30" }, 
+            "HUN": { "price": 26.00, "fillKey": "25to30" }, "TUR": { "price": 9.45,  "fillKey": "under20" },
+            "CHN": { "price": 30.00, "fillKey": "30to35" }, "JPN": { "price": 24.13, "fillKey": "20to25" },
+            "KOR": { "price": 27.25, "fillKey": "25to30" }, "THA": { "price": 25.54, "fillKey": "25to30" },
+            "PHL": { "price": 23.50, "fillKey": "20to25" }, "IND": { "price": 24.80, "fillKey": "20to25" },
+            "ARE": { "price": 35.10, "fillKey": "35to40" }, "SAU": { "price": 32.80, "fillKey": "30to35" },
+            "SGP": { "price": 36.40, "fillKey": "35to40" }, "TWN": { "price": 34.80, "fillKey": "30to35" },
+            "USA": { "price": 23.33, "fillKey": "20to25" }, "CAN": { "price": 24.90, "fillKey": "20to25" },
+            "MEX": { "price": 22.10, "fillKey": "20to25" }, "BRA": { "price": 18.50, "fillKey": "under20" },
+            "ARG": { "price": 36.00, "fillKey": "35to40" }, "CHL": { "price": 29.23, "fillKey": "25to30" },
+            "PER": { "price": 28.50, "fillKey": "25to30" }, "COL": { "price": 21.15, "fillKey": "20to25" },
+            "AUS": { "price": 26.80, "fillKey": "25to30" }, "NZL": { "price": 28.90, "fillKey": "25to30" },
+            "ZAF": { "price": 21.70, "fillKey": "20to25" }
+        };
+        const bubbleData = [
+            { name: '中国香港', latitude: 22.3193, longitude: 114.4, radius: 3, price: 39.10, fillKey: '35to40' },
+            { name: '中国澳门', latitude: 22.1987, longitude: 113.3, radius: 3, price: 36.00, fillKey: '35to40' }
+        ];
+        const countryNames = {
+            "CHE": "瑞士", "NOR": "挪威", "DNK": "丹麦", "FIN": "芬兰", "ITA": "意大利", "SWE": "瑞典", "LUX": "卢森堡",
+            "IRL": "爱尔兰", "NLD": "荷兰", "FRA": "法国", "DEU": "德国", "ESP": "西班牙", "GRC": "希腊", "PRT": "葡萄牙",
+            "GBR": "英国", "BEL": "比利时", "AUT": "奥地利", "ROU": "罗马尼亚", "POL": "波兰", "CZE": "捷克",
+            "HUN": "匈牙利", "TUR": "土耳其", "CHN": "中国大陆", "JPN": "日本", "KOR": "韩国", "THA": "泰国",
+            "PHL": "菲律宾", "IND": "印度", "ARE": "阿联酋", "SAU": "沙特阿拉伯", "SGP": "新加坡", "TWN": "中国台湾",
+            "USA": "美国", "CAN": "加拿大", "MEX": "墨西哥", "BRA": "巴西", "ARG": "阿根廷", "CHL": "智利",
+            "PER": "秘鲁", "COL": "哥伦比亚", "AUS": "澳大利亚", "NZL": "新西兰", "ZAF": "南非"
+        };
+        const priceRanges = [
+            { key: 'under20', label: '低于20元', color: '#E6F7FF' }, { key: '20to25', label: '20-25元', color: '#B3E0FF' },
+            { key: '25to30', label: '25-30元', color: '#80C9FF' }, { key: '30to35', label: '30-35元', color: '#4DAFFF' },
+            { key: '35to40', label: '35-40元', color: '#1A95FF' }, { key: 'over40', label: '高于40元', color: '#0077E6' },
+            { key: 'defaultFill', label: '无数据', color: '#DDDDDD' }
+        ];
+        const fills = { defaultFill: '#DDDDDD' };
+        priceRanges.forEach(range => { fills[range.key] = range.color; });
+
+        const map = new Datamap({
+            element: document.getElementById('map'),
+            // --- 关键：启用响应式 ---
+            responsive: true,
+            fills: fills,
+            data: countryPrices,
+            geographyConfig: {
+                borderColor: '#FFFFFF',
+                highlightOnHover: true,
+                highlightFillColor: '#FFC107',
+                highlightBorderColor: '#000000',
+                highlightBorderWidth: 2,
+                popupTemplate: function(geo, data) {
+                    const countryName = countryNames[geo.id] || geo.properties.name;
+                    if (data && data.price) {
+                        return `<div class="datamaps-hover-label">${countryName}<br>价格: ${data.price.toFixed(2)}元</div>`;
+                    }
+                    return `<div class="datamaps-hover-label">${countryName}<br>无数据</div>`;
+                }
+            }
+        });
+
+        map.bubbles(bubbleData, {
+            popupTemplate: function(geo, data) {
+                return `<div class="datamaps-hover-label">${data.name}<br>价格: ${data.price.toFixed(2)}元</div>`;
+            },
+            highlightOnHover: true,
+            highlightFillColor: '#FFC107',
+            highlightBorderColor: '#000000',
+            highlightBorderWidth: 2
+        });
+
+        const legend = document.getElementById('legend');
+        priceRanges.forEach(range => {
+            const legendItem = document.createElement('div'); legendItem.className = 'legend-item';
+            const colorBox = document.createElement('div'); colorBox.className = 'legend-color';
+            colorBox.style.backgroundColor = range.color;
+            const label = document.createElement('span'); label.textContent = range.label;
+            legendItem.appendChild(colorBox); legendItem.appendChild(label);
+            legend.appendChild(legendItem);
+        });
+
+        // Datamaps 响应式重绘的窗口事件监听
+        window.addEventListener('resize', function() {
+            map.resize();
+        });
+    </script>
+</body>
+</html>
